@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vortex 3D Polygones & Palettes Néon</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      min-height: 100vh;
+      overflow: hidden;
+      display: grid;
+      place-items: center;
+      background: radial-gradient(circle at center, #0f172a 0%, #020617 100%);
+      font-family: system-ui, sans-serif;
+      color: #e2e8f0;
+      cursor: crosshair;
+      user-select: none;
+      transition: background 0.6s ease;
+    }
+
+    .controls {
+      position: fixed;
+      top: 18px;
+      z-index: 10;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+      padding: 0 12px;
+    }
+
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px;
+    }
+
+    button {
+      padding: 8px 16px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      color: #e2e8f0;
+      background: rgba(30, 41, 59, 0.75);
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      border-radius: 999px;
+      cursor: pointer;
+      backdrop-filter: blur(8px);
+      transition: transform 0.2s, background 0.2s, box-shadow 0.2s;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    button:hover {
+      transform: translateY(-2px);
+      background: rgba(51, 65, 85, 0.9);
+    }
+
+    button.primary {
+      background: linear-gradient(135deg, #3b82f6, #8b5cf6);
+      border: none;
+      color: #ffffff;
+      box-shadow: 0 0 18px rgba(139, 92, 246, 0.45);
+    }
+
+    button.primary.active {
+      background: linear-gradient(135deg, #10b981, #059669);
+      box-shadow: 0 0 18px rgba(16, 185, 129, 0.45);
+    }
+
+    button.shape-btn.selected,
+    button.theme-btn.selected {
+      background: #f8fafc;
+      color: #0f172a;
+      border-color: #ffffff;
+      box-shadow: 0 0 15px rgba(255, 255, 255, 0.45);
+    }
+
+    .dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      display: inline-block;
+    }
+
+    .status {
+      font-size: 0.78rem;
+      opacity: 0.75;
+    }
+
+    .hud {
+      position: fixed;
+      bottom: 20px;
+      text-align: center;
+      font-size: 0.8rem;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      opacity: 0.6;
+      pointer-events: none;
+    }
+
+    .scene {
+      width: 340px;
+      height: 340px;
+      perspective: 650px;
+    }
+
+    .vortex {
+      width: 100%;
+      height: 100%;
+      position: relative;
+      transform-style: preserve-3d;
+    }
+
+    .poly-ring {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      overflow: visible;
+      will-change: transform, filter, opacity;
+    }
+
+    .poly-ring polygon {
+      fill: none;
+      stroke-linejoin: round;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="controls">
+    <div class="toolbar">
+      <button id="micBtn" class="primary">🎙️ Activer le micro</button>
+      <button class="shape-btn selected" data-sides="6">⬡ Hexagones</button>
+      <button class="shape-btn" data-sides="3">△ Triangles</button>
+      <button class="shape-btn" data-sides="4">□ Carrés</button>
+      <button class="shape-btn" data-sides="36">○ Cercles</button>
+    </div>
+
+    <div class="toolbar">
+      <button class="theme-btn selected" data-theme="rainbow">
+        <span class="dot" style="background: linear-gradient(135deg, #f43f5e, #3b82f6, #10b981);"></span>
+        Arc-en-ciel
+      </button>
+      <button class="theme-btn" data-theme="cyberpunk">
+        <span class="dot" style="background: linear-gradient(135deg, #ec4899, #06b6d4);"></span>
+        Cyberpunk
+      </button>
+      <button class="theme-btn" data-theme="synthwave">
+        <span class="dot" style="background: linear-gradient(135deg, #f97316, #a855f7);"></span>
+        Synthwave
+      </button>
+      <button class="theme-btn" data-theme="matrix">
+        <span class="dot" style="background: linear-gradient(135deg, #4ade80, #059669);"></span>
+        Matrice
+      </button>
+      <button class="theme-btn" data-theme="fire">
+        <span class="dot" style="background: linear-gradient(135deg, #ef4444, #facc15);"></span>
+        Feu
+      </button>
+    </div>
+
+    <span class="status" id="statusText">Mode démo • Choisissez une forme et une palette néon</span>
+  </div>
+
+  <div class="scene">
+    <div class="vortex" id="vortex"></div>
+  </div>
+
+  <div class="hud">Souris pour orienter • Clic dans le vide pour une onde de choc</div>
+
+//  <script src="vortex3d.js"></script>
+  <script>
+const vortex = document.getElementById('vortex');
+const micBtn = document.getElementById('micBtn');
+const statusText = document.getElementById('statusText');
+const shapeButtons = document.querySelectorAll('.shape-btn');
+const themeButtons = document.querySelectorAll('.theme-btn');
+
+const TOTAL_RINGS = 26;
+const rings = [];
+let currentSides = 6;
+let currentTheme = 'rainbow';
+
+const THEMES = {
+  rainbow: {
+    bg: 'radial-gradient(circle at center, #0f172a 0%, #020617 100%)',
+    getHue: (time, index, bass) => (time * 0.05 + index * 14 + bass * 120) % 360,
+    saturation: 95
+  },
+  cyberpunk: {
+    bg: 'radial-gradient(circle at center, #1e1035 0%, #05020a 100%)',
+    getHue: (time, index, bass) => {
+      const wave = Math.sin(time * 0.002 + index * 0.35 - bass * 2);
+      return wave > 0 ? 320 + wave * 20 : 185 + wave * 15;
+    },
+    saturation: 100
+  },
+  synthwave: {
+    bg: 'radial-gradient(circle at center, #271033 0%, #090312 100%)',
+    getHue: (time, index, bass) => {
+      const mix = (Math.sin(time * 0.0015 + index * 0.25) + 1) * 0.5;
+      return (280 + mix * 105 + bass * 30) % 360;
+    },
+    saturation: 95
+  },
+  matrix: {
+    bg: 'radial-gradient(circle at center, #041f11 0%, #010804 100%)',
+    getHue: (time, index, bass) => 125 + Math.sin(time * 0.003 + index * 0.4) * 18 + bass * 20,
+    saturation: 90
+  },
+  fire: {
+    bg: 'radial-gradient(circle at center, #290d07 0%, #0a0201 100%)',
+    getHue: (time, index, bass) => {
+      const heat = (Math.sin(time * 0.0025 - index * 0.3) + 1) * 0.5;
+      return heat * 45 + bass * 15;
+    },
+    saturation: 100
+  }
+};
+
+function getPolygonPoints(sides, radius = 88) {
+  const points = [];
+  const angleOffset = -Math.PI / 2;
+  for (let i = 0; i < sides; i++) {
+    const angle = angleOffset + (i * 2 * Math.PI) / sides;
+    const x = 100 + radius * Math.cos(angle);
+    const y = 100 + radius * Math.sin(angle);
+    points.push(`${x.toFixed(2)},${y.toFixed(2)}`);
+  }
+  return points.join(' ');
+}
+
+for (let i = 0; i < TOTAL_RINGS; i++) {
+  vortex.insertAdjacentHTML(
+    'beforeend',
+    `<svg viewBox="0 0 200 200" class="poly-ring">
+       <polygon points="${getPolygonPoints(currentSides)}"></polygon>
+     </svg>`
+  );
+  const svg = vortex.lastElementChild;
+  const polygon = svg.querySelector('polygon');
+  rings.push({ svg, polygon });
+}
+
+shapeButtons.forEach((btn) => {
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    shapeButtons.forEach((b) => b.classList.remove('selected'));
+    btn.classList.add('selected');
+
+    currentSides = Number(btn.dataset.sides);
+    const newPoints = getPolygonPoints(currentSides);
+    rings.forEach(({ polygon }) => polygon.setAttribute('points', newPoints));
+  });
+});
+
+themeButtons.forEach((btn) => {
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    themeButtons.forEach((b) => b.classList.remove('selected'));
+    btn.classList.add('selected');
+
+    currentTheme = btn.dataset.theme;
+    document.body.style.background = THEMES[currentTheme].bg;
+  });
+});
+
+let mouseX = 0, mouseY = 0;
+let smoothX = 0, smoothY = 0;
+let shockwave = 0;
+let travelDistance = 0;
+let lastTime = 0;
+
+let audioCtx = null;
+let analyser = null;
+let dataArray = null;
+let isMicActive = false;
+
+window.addEventListener('pointermove', (e) => {
+  mouseX = (e.clientX / window.innerWidth) * 2 - 1;
+  mouseY = (e.clientY / window.innerHeight) * 2 - 1;
+});
+
+window.addEventListener('pointerdown', (e) => {
+  if (!e.target.closest('button')) shockwave = 1;
+});
+
+micBtn.addEventListener('click', async (e) => {
+  e.stopPropagation();
+  if (isMicActive) return;
+
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    const source = audioCtx.createMediaStreamSource(stream);
+
+    analyser = audioCtx.createAnalyser();
+    analyser.fftSize = 128;
+    analyser.smoothingTimeConstant = 0.8;
+
+    source.connect(analyser);
+    dataArray = new Uint8Array(analyser.frequencyBinCount);
+
+    isMicActive = true;
+    micBtn.textContent = '🟢 Micro actif';
+    micBtn.classList.add('active');
+    statusText.textContent = 'Réaction audio en temps réel activée';
+  } catch (err) {
+    statusText.textContent = 'Accès au micro refusé ou indisponible';
+  }
+});
+
+function animate(time) {
+  const dt = (time - lastTime) || 16;
+  lastTime = time;
+  const t = time * 0.002;
+
+  smoothX += (mouseX - smoothX) * 0.08;
+  smoothY += (mouseY - smoothY) * 0.08;
+  shockwave *= 0.94;
+
+  let bassEnergy = 0;
+  let trebleEnergy = 0;
+
+  if (isMicActive && analyser) {
+    analyser.getByteFrequencyData(dataArray);
+    for (let i = 0; i < 6; i++) bassEnergy += dataArray[i];
+    bassEnergy = (bassEnergy / 6) / 255;
+
+    for (let i = 20; i < 45; i++) trebleEnergy += dataArray[i];
+    trebleEnergy = (trebleEnergy / 25) / 255;
+  }
+
+  const speed = 0.16 + bassEnergy * 0.65;
+  travelDistance += dt * speed;
+
+  const tiltX = (-smoothY * 45).toFixed(2);
+  const tiltY = (smoothX * 45).toFixed(2);
+  vortex.style.transform = `rotateX(${tiltX}deg) rotateY(${tiltY}deg)`;
+
+  const activePalette = THEMES[currentTheme];
+
+  rings.forEach(({ svg, polygon }, index) => {
+    const progress = index / TOTAL_RINGS;
+
+    let freqBoost = 0;
+    if (isMicActive && dataArray) {
+      const binIndex = Math.floor(progress * (dataArray.length * 0.7));
+      freqBoost = (dataArray[binIndex] / 255) * 0.45;
+    }
+
+    const spacing = 34;
+    const depth = TOTAL_RINGS * spacing;
+    const zOffset = ((index * spacing + travelDistance) % depth) - 540;
+
+    const direction = index % 2 === 0 ? 1 : -1;
+    const rotZ = t * 35 * direction + index * 14 + bassEnergy * 45 * direction;
+
+    const wave = Math.sin(t * 2 - index * 0.45) * 0.06;
+    const scale = 0.22 + progress * 0.92 + wave + freqBoost + shockwave * Math.sin(index * 0.5) * 0.25;
+
+    const hue = activePalette.getHue(time, index, bassEnergy);
+    const lightness = 54 + trebleEnergy * 26;
+    const color = `hsl(${hue.toFixed(1)}, ${activePalette.saturation}%, ${lightness}%)`;
+
+    polygon.setAttribute('stroke', color);
+    polygon.setAttribute('stroke-width', (2.2 + freqBoost * 5).toFixed(2));
+
+    svg.style.filter = `drop-shadow(0 0 ${8 + freqBoost * 18}px ${color})`;
+    svg.style.opacity = Math.min(1, (zOffset + 540) / 240);
+
+    svg.style.transform = `translateZ(${zOffset.toFixed(1)}px) rotateZ(${rotZ.toFixed(1)}deg) scale(${scale.toFixed(3)})`;
+  });
+
+  requestAnimationFrame(animate);
+}
+
+requestAnimationFrame(animate);
+  </script>
+</body>
+</html>
